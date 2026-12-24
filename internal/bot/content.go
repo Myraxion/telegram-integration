@@ -43,7 +43,9 @@ func formatMessageContent(msg *models.Message, forwardPos string) string {
 }
 
 // appendDefaultTags appends tags as a space-separated line at the bottom of
-// content without deduplication.
+// content without deduplication. When content is non-empty, the new line starts
+// with a leading space so Markdown sync tools that collapse newlines still
+// separate the first hashtag from preceding text.
 func appendDefaultTags(content string, tags []string) string {
 	if len(tags) == 0 {
 		return content
@@ -52,7 +54,7 @@ func appendDefaultTags(content string, tags []string) string {
 	if content == "" {
 		return tagLine
 	}
-	return content + "\n" + tagLine
+	return content + "\n " + tagLine
 }
 
 // forwardHeader names the original sender of a forwarded message, linking to

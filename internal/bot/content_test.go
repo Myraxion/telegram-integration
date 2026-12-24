@@ -176,8 +176,8 @@ func TestAppendDefaultTags(t *testing.T) {
 	}{
 		{"no tags", "hello", nil, "hello"},
 		{"empty content with tags", "", []string{"#telegram", "#inbox"}, "#telegram #inbox"},
-		{"content with tags", "hello", []string{"#telegram", "#inbox"}, "hello\n#telegram #inbox"},
-		{"does not deduplicate", "hello #telegram", []string{"#telegram", "#inbox"}, "hello #telegram\n#telegram #inbox"},
+		{"content with tags", "hello", []string{"#telegram", "#inbox"}, "hello\n #telegram #inbox"},
+		{"does not deduplicate", "hello #telegram", []string{"#telegram", "#inbox"}, "hello #telegram\n #telegram #inbox"},
 		{"combined with forwarded bottom", formatMessageContent(&models.Message{
 			Text: "hi",
 			ForwardOrigin: &models.MessageOrigin{
@@ -185,7 +185,7 @@ func TestAppendDefaultTags(t *testing.T) {
 					SenderUser: models.User{FirstName: "Ada", Username: "ada"},
 				},
 			},
-		}, "bottom"), []string{"#telegram", "#inbox"}, "hi\nForwarded from [Ada](https://t.me/ada)\n#telegram #inbox"},
+		}, "bottom"), []string{"#telegram", "#inbox"}, "hi\nForwarded from [Ada](https://t.me/ada)\n #telegram #inbox"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := appendDefaultTags(tc.content, tc.tags); got != tc.want {
@@ -282,7 +282,7 @@ func TestHandlerForwardOriginAndDefaultTags(t *testing.T) {
 			},
 		}
 		s.process(&models.Update{Message: msg})
-		want := "hello\nForwarded from [News](https://t.me/news)\n#telegram #inbox"
+		want := "hello\nForwarded from [News](https://t.me/news)\n #telegram #inbox"
 		if gotMemo.Content != want {
 			t.Fatalf("memo content = %q, want %q", gotMemo.Content, want)
 		}

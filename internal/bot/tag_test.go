@@ -109,7 +109,7 @@ func TestAppendTags(t *testing.T) {
 			name:        "append to plain text line",
 			content:     "hello world",
 			newTags:     []string{"#reading", "#ai"},
-			wantContent: "hello world\n#reading #ai",
+			wantContent: "hello world\n #reading #ai",
 			wantAdded:   []string{"#reading", "#ai"},
 		},
 		{
@@ -119,6 +119,14 @@ func TestAppendTags(t *testing.T) {
 			newTags:      []string{"#reading", "#ai"},
 			wantContent:  "hello world\n#telegram #inbox #reading #ai",
 			wantAdded:    []string{"#reading", "#ai"},
+		},
+		{
+			name:         "append to existing indented tag line",
+			content:      "hello\n #telegram #inbox",
+			existingTags: []string{"telegram", "inbox"},
+			newTags:      []string{"#reading"},
+			wantContent:  "hello\n #telegram #inbox #reading",
+			wantAdded:    []string{"#reading"},
 		},
 		{
 			name:         "dedup existing tags with and without hash",
@@ -147,7 +155,7 @@ func TestAppendTags(t *testing.T) {
 			name:        "markdown heading is not a tag line",
 			content:     "## Heading",
 			newTags:     []string{"#notes"},
-			wantContent: "## Heading\n#notes",
+			wantContent: "## Heading\n #notes",
 			wantAdded:   []string{"#notes"},
 		},
 	} {

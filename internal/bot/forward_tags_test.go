@@ -107,7 +107,7 @@ func TestForwardTags(t *testing.T) {
 		if patches.Load() != 1 {
 			t.Fatalf("patches = %d, want 1", patches.Load())
 		}
-		if want := "Forwarded from Ada\nhi\n#reading #ai"; patchedContent != want {
+		if want := "Forwarded from Ada\nhi\n #reading #ai"; patchedContent != want {
 			t.Fatalf("patched content = %q, want %q", patchedContent, want)
 		}
 		calls := tg.snapshot()
@@ -172,8 +172,8 @@ func TestForwardTags(t *testing.T) {
 			t.Fatalf("patched %d memos (%v), want 3", len(patched), patched)
 		}
 		for name, content := range patched {
-			if !strings.HasSuffix(content, "\n#reading #ai") {
-				t.Fatalf("%s content = %q, want suffix %q", name, content, "\n#reading #ai")
+			if !strings.HasSuffix(content, "\n #reading #ai") {
+				t.Fatalf("%s content = %q, want suffix %q", name, content, "\n #reading #ai")
 			}
 		}
 		calls := tg.snapshot()
@@ -265,7 +265,7 @@ func TestForwardTags(t *testing.T) {
 		if len(created) != 1 {
 			t.Fatalf("created %d memos (%v), want 1", len(created), created)
 		}
-		if want := "Forwarded from Ada\nhi\n#reading #ai"; created[0] != want {
+		if want := "Forwarded from Ada\nhi\n #reading #ai"; created[0] != want {
 			t.Fatalf("created content = %q, want %q", created[0], want)
 		}
 		if patches.Load() != 0 {
@@ -311,8 +311,8 @@ func TestForwardTags(t *testing.T) {
 			t.Fatalf("created %d memos (%v), want 3", len(created), created)
 		}
 		for i, c := range created {
-			if !strings.HasSuffix(c, "\n#reading #ai") {
-				t.Fatalf("created[%d] = %q, want suffix %q", i, c, "\n#reading #ai")
+			if !strings.HasSuffix(c, "\n #reading #ai") {
+				t.Fatalf("created[%d] = %q, want suffix %q", i, c, "\n #reading #ai")
 			}
 		}
 	})
@@ -438,7 +438,7 @@ func TestForwardTags(t *testing.T) {
 		if patches.Load() != 1 {
 			t.Fatalf("patches = %d, want 1", patches.Load())
 		}
-		if want := "Forwarded from Ada\nhi\n#sync"; patchedContent != want {
+		if want := "Forwarded from Ada\nhi\n #sync"; patchedContent != want {
 			t.Fatalf("patched content = %q, want %q", patchedContent, want)
 		}
 	})

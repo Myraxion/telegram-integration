@@ -58,8 +58,10 @@ func parseReplyTags(text string) []string {
 
 // appendTags appends newTags not already in existingTags to content. If the
 // last line of content consists solely of hashtags, the new tags are appended
-// on the same line separated by spaces; otherwise they are placed on a new line.
-// It returns the updated content and the tags that were actually added.
+// on the same line separated by spaces; otherwise they are placed on a new line
+// with a leading space before the first hashtag so Markdown sync tools that
+// collapse newlines still parse it as a tag. It returns the updated content and
+// the tags that were actually added.
 func appendTags(content string, existingTags, newTags []string) (string, []string) {
 	existing := make(map[string]struct{}, len(existingTags))
 	for _, t := range existingTags {
@@ -85,7 +87,7 @@ func appendTags(content string, existingTags, newTags []string) (string, []strin
 	if lastLineIsTags(content) {
 		return content + " " + tagLine, added
 	}
-	return content + "\n" + tagLine, added
+	return content + "\n " + tagLine, added
 }
 
 func lastLineIsTags(content string) bool {
