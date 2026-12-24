@@ -39,6 +39,16 @@ Forwarded from [Name](https://t.me/username)
 #telegram #inbox
 ```
 
+## 自动镜像构建（GitHub Actions）
+
+新增 `.github/workflows/docker.yml`，不修改官方 `Dockerfile` 与 `release.yml`：
+
+- **推送目标**：GHCR（`ghcr.io/<owner>/<repo>`），使用内置 `GITHUB_TOKEN`（`packages: write`）。
+- **目标架构**：`linux/amd64,linux/arm64`。
+- **触发条件**：`push` 到 `main` 分支（含 `paths` 过滤：`cmd/**`、`internal/**`、`go.mod`、`go.sum`、`Dockerfile`、`.dockerignore`、`scripts/release_version.sh`、`.github/workflows/docker.yml`）以及手动触发 `workflow_dispatch`。
+- **镜像标签**：默认分支推送打 `latest` 和 `sha-<commit>`。
+- **构建参数与缓存**：复用 `scripts/release_version.sh development-version` 生成 `VERSION`，传入 `COMMIT=${{ github.sha }}`，并启用 `type=gha` 构建缓存。
+
 ## 修改文件清单
 
 - `internal/config/config.go`、`internal/config/config_test.go`：解析并校验 `FORWARD_ORIGIN_POSITION` 和 `DEFAULT_TAGS`。
@@ -46,3 +56,4 @@ Forwarded from [Name](https://t.me/username)
 - `internal/bot/content.go`、`internal/bot/content_test.go`：新增 `formatMessageContent` 和 `appendDefaultTags` 及对应单元测试。
 - `internal/bot/capture.go`：在空消息校验之前调用 `formatMessageContent`，校验通过后再调用 `appendDefaultTags`。
 - `cmd/memogram/main.go`：将新增配置项透传给 `bot.New`。
+- `.github/workflows/docker.yml`：新增 GHCR 多架构镜像自动构建工作流。
