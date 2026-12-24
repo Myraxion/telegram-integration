@@ -24,6 +24,8 @@ import (
 type telegramCall struct {
 	method, text string
 	chatID       int64
+	messageID    int
+	reaction     string
 	alert        bool
 	keyboard     models.InlineKeyboardMarkup
 }
@@ -39,8 +41,9 @@ type fakeFile struct {
 // fakeTelegram implements the Bot API methods Memogram uses and records each
 // call. File IDs missing from files fail getFile.
 type fakeTelegram struct {
-	t     *testing.T
-	files map[string]fakeFile
+	t        *testing.T
+	files    map[string]fakeFile
+	failEdit bool
 
 	mu        sync.Mutex
 	calls     []telegramCall
@@ -108,8 +111,9 @@ func (tg *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			size = file.reportedSize
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "result": map[string]any{"file_id": id, "file_path": file.path, "file_size": size}})
-	case "sendMessage", "editMessageText", "editMessageReplyMarkup", "answerCallbackQuery":
+	case "sendMessage", "editMessageText", "editMessageReplyMarkup", "answerCallbackQuery", "setMessageReaction":
 		chatID, _ := strconv.ParseInt(r.FormValue("chat_id"), 10, 64)
+		messageID, _ := strconv.Atoi(r.FormValue("message_id"))
 		var keyboard models.InlineKeyboardMarkup
 		if markup := r.FormValue("reply_markup"); markup != "" {
 			if err := json.Unmarshal([]byte(markup), &keyboard); err != nil {
@@ -117,11 +121,14 @@ func (tg *fakeTelegram) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		tg.mu.Lock()
-		tg.calls = append(tg.calls, telegramCall{method: method, text: r.FormValue("text"), chatID: chatID, alert: r.FormValue("show_alert") == "true", keyboard: keyboard})
+		tg.calls = append(tg.calls, telegramCall{method: method, text: r.FormValue("text"), chatID: chatID, messageID: messageID, reaction: r.FormValue("reaction"), alert: r.FormValue("show_alert") == "true", keyboard: keyboard})
 		tg.mu.Unlock()
-		if method == "answerCallbackQuery" {
+		switch {
+		case method == "editMessageText" && tg.failEdit:
+			fmt.Fprint(w, `{"ok":false,"error_code":400,"description":"message can't be edited"}`)
+		case method == "answerCallbackQuery", method == "setMessageReaction":
 			fmt.Fprint(w, `{"ok":true,"result":true}`)
-		} else {
+		default:
 			fmt.Fprint(w, `{"ok":true,"result":{"message_id":2}}`)
 		}
 	default:

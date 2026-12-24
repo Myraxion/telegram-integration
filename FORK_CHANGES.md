@@ -46,7 +46,7 @@ Forwarded from [Name](https://t.me/username)
 - 触发条件：被回复消息来自 Bot 且包含合法的 `memos/<uid>`，当前消息不是转发消息且不带附件。
 - 标签解析：按空白字符或中英文逗号分隔，自动补全前导 `#` 并去重（保留输入顺序）。
 - 写入规则：对比 Memo 已有标签去重；若正文最后一行全为 `#tag`，则在同一行以空格追加，否则另起一行追加。
-- 全部标签已存在时跳过更新，直接静默回复提示。
+- 反馈方式：在用户回复的标签消息上添加 Emoji Reaction（新增成功 `👍`、全部已存在 `👌`），并原地编辑原确认卡片展示 `Tags: ...`（优先使用服务端返回的 `memo.Tags`，保留原按钮）；若原消息不可编辑则自动回退为静默回复。
 
 ## 转发附言自动打标（双向短窗口 + 多选批量）
 
@@ -72,7 +72,8 @@ Forwarded from [Name](https://t.me/username)
 - `internal/bot/service.go`：在 `bot.Options` 和 `Service` 中新增 `ForwardOriginPosition` 与 `DefaultTags`，并初始化 `forwardTags`。
 - `internal/bot/content.go`、`internal/bot/content_test.go`：新增 `formatMessageContent` 和 `appendDefaultTags` 及对应单元测试。
 - `internal/bot/capture.go`：在空消息校验之前调用 `formatMessageContent`，校验通过后再调用 `appendDefaultTags`；回复 Bot 确认消息的纯文本分流至 `handleReplyTag`；纯 `#tag` 与转发消息接入双向短窗口打标，核心创建逻辑提取为 `saveMessageAsMemo`。
-- `internal/bot/tag.go`、`internal/bot/tag_test.go`：实现 Reply-to-Tag 解析、标签去重追加、批量 `applyTagsToMemos` 及对应单元/集成测试。
+- `internal/bot/reply.go`：新增 `react` 辅助方法调用 Telegram `SetMessageReaction`。
+- `internal/bot/tag.go`、`internal/bot/tag_test.go`：实现 Reply-to-Tag 解析、标签去重追加、原地更新确认卡片 + Emoji Reaction 反馈（含回退回复）、批量 `applyTagsToMemos` 及对应单元/集成测试。
 - `internal/bot/forward_tags.go`、`internal/bot/forward_tags_test.go`：实现双向短窗口转发附言关联与多选批量打标及并发测试。
 - `cmd/memogram/main.go`：将新增配置项透传给 `bot.New`。
 - `.github/workflows/docker.yml`：新增 GHCR 多架构镜像自动构建工作流。

@@ -102,6 +102,59 @@ func lastLineIsTags(content string) bool {
 	return true
 }
 
+func normalizeTags(tags []string) []string {
+	seen := make(map[string]struct{}, len(tags))
+	var out []string
+	for _, t := range tags {
+		tag := strings.TrimLeft(strings.TrimSpace(t), "#")
+		if tag == "" {
+			continue
+		}
+		normalized := "#" + tag
+		if _, ok := seen[normalized]; ok {
+			continue
+		}
+		seen[normalized] = struct{}{}
+		out = append(out, normalized)
+	}
+	return out
+}
+
+func formatMemoTags(tags []string) string {
+	return strings.Join(normalizeTags(tags), " ")
+}
+
+func (s *Service) editConfirmationWithTags(ctx context.Context, msg *models.Message, memo *memosapi.Memo, displayTags []string, link string) bool {
+	if msg.ReplyToMessage == nil || msg.ReplyToMessage.ID == 0 {
+		return false
+	}
+	var spaceTitle string
+	if msg.From != nil {
+		if defaultSpace := s.store.DefaultSpace(msg.From.ID); memo.Space != "" && memo.Space == defaultSpace.Name {
+			spaceTitle = defaultSpace.Title
+		}
+	}
+	text := fmt.Sprintf("Memo updated as %s with %s", memoStatus(memo, spaceTitle), link)
+	if memo.Pinned {
+		text += " 📌"
+	}
+	if tagLine := formatMemoTags(displayTags); tagLine != "" {
+		text += "\nTags: " + escapeMarkdown(tagLine)
+	}
+	_, err := s.bot.EditMessageText(ctx, &bot.EditMessageTextParams{
+		ChatID:      msg.Chat.ID,
+		MessageID:   msg.ReplyToMessage.ID,
+		Text:        text,
+		ParseMode:   models.ParseModeMarkdown,
+		ReplyMarkup: s.memoKeyboard(memo),
+	})
+	if err == nil || strings.Contains(err.Error(), "message is not modified") {
+		return true
+	}
+	slog.Warn("failed to edit confirmation message with tags", slog.Any("err", redactTelegramError(err)))
+	return false
+}
+
 // handleReplyTag appends the tags from msg.Text to the target memo.
 func (s *Service) handleReplyTag(ctx context.Context, client *memos.Client, msg *models.Message, memoName string) {
 	tags := parseReplyTags(msg.Text)
@@ -121,28 +174,47 @@ func (s *Service) handleReplyTag(ctx context.Context, client *memos.Client, msg 
 		link = escapeMarkdown(memo.Name)
 	}
 	if len(added) == 0 {
-		s.send(ctx, &bot.SendMessageParams{
-			ChatID:              msg.Chat.ID,
-			Text:                fmt.Sprintf("Tags already present on %s", link),
-			ParseMode:           models.ParseModeMarkdown,
-			DisableNotification: true,
-			ReplyParameters:     &models.ReplyParameters{MessageID: msg.ID},
-		})
+		displayTags := memo.Tags
+		if len(displayTags) == 0 {
+			displayTags = tags
+		}
+		s.react(ctx, msg.Chat.ID, msg.ID, "👌")
+		if !s.editConfirmationWithTags(ctx, msg, memo, displayTags, link) {
+			s.send(ctx, &bot.SendMessageParams{
+				ChatID:              msg.Chat.ID,
+				Text:                fmt.Sprintf("Tags already present on %s", link),
+				ParseMode:           models.ParseModeMarkdown,
+				DisableNotification: true,
+				ReplyParameters:     &models.ReplyParameters{MessageID: msg.ID},
+			})
+		}
 		return
 	}
 	memo.Content = updated
-	if _, err := client.UpdateMemo(ctx, memo, memos.FieldContent); err != nil {
+	saved, err := client.UpdateMemo(ctx, memo, memos.FieldContent)
+	if err != nil {
 		slog.Error("failed to update memo tags", slog.String("memo", memoName), slog.Any("err", err))
 		s.reply(ctx, msg.Chat.ID, "Failed to update memo")
 		return
 	}
-	s.send(ctx, &bot.SendMessageParams{
-		ChatID:              msg.Chat.ID,
-		Text:                fmt.Sprintf("Tags added (%s) to %s", escapeMarkdown(strings.Join(added, " ")), link),
-		ParseMode:           models.ParseModeMarkdown,
-		DisableNotification: true,
-		ReplyParameters:     &models.ReplyParameters{MessageID: msg.ID},
-	})
+	target := saved
+	if target == nil {
+		target = memo
+	}
+	displayTags := target.Tags
+	if len(displayTags) == 0 {
+		displayTags = mergeUniqueTags(normalizeTags(memo.Tags), added)
+	}
+	s.react(ctx, msg.Chat.ID, msg.ID, "👍")
+	if !s.editConfirmationWithTags(ctx, msg, target, displayTags, link) {
+		s.send(ctx, &bot.SendMessageParams{
+			ChatID:              msg.Chat.ID,
+			Text:                fmt.Sprintf("Tags added (%s) to %s", escapeMarkdown(strings.Join(added, " ")), link),
+			ParseMode:           models.ParseModeMarkdown,
+			DisableNotification: true,
+			ReplyParameters:     &models.ReplyParameters{MessageID: msg.ID},
+		})
+	}
 }
 
 // applyTagsToMemos appends tags to each target memo and sends a single silent

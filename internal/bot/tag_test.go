@@ -160,6 +160,23 @@ func TestAppendTags(t *testing.T) {
 	}
 }
 
+func TestFormatMemoTags(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		tags []string
+		want string
+	}{
+		{"empty", nil, ""},
+		{"normalizes and deduplicates", []string{"telegram", " #ai ", "#telegram", "", "###", "work/go"}, "#telegram #ai #work/go"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := formatMemoTags(tc.tags); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestHandleReplyTag(t *testing.T) {
 	botConfirmation := &models.Message{
 		ID:   2,
@@ -183,7 +200,7 @@ func TestHandleReplyTag(t *testing.T) {
 					if err := json.NewDecoder(r.Body).Decode(&gotBody); err != nil {
 						t.Error(err)
 					}
-					fmt.Fprint(w, `{"name":"memos/test-memo","visibility":"PRIVATE"}`)
+					fmt.Fprint(w, `{"name":"memos/test-memo","tags":["telegram","reading","ai"],"visibility":"PRIVATE"}`)
 				},
 				"POST /api/memos": func(w http.ResponseWriter, _ *http.Request) {
 					creates.Add(1)
@@ -209,8 +226,17 @@ func TestHandleReplyTag(t *testing.T) {
 			t.Fatalf("content = %q, want %q", gotBody.Content, want)
 		}
 		calls := tg.snapshot()
-		if len(calls) != 1 || !strings.Contains(calls[0].text, "Tags added (#reading #ai)") {
-			t.Fatalf("unexpected telegram calls: %+v", calls)
+		if len(calls) != 2 {
+			t.Fatalf("expected 2 telegram calls (reaction + edit), got %+v", calls)
+		}
+		if calls[0].method != "setMessageReaction" || calls[0].messageID != msg.ID || !strings.Contains(calls[0].reaction, "👍") {
+			t.Fatalf("unexpected reaction call: %+v", calls[0])
+		}
+		if calls[1].method != "editMessageText" || calls[1].messageID != botConfirmation.ID || !strings.Contains(calls[1].text, "Tags: #telegram #reading #ai") {
+			t.Fatalf("unexpected edit call: %+v", calls[1])
+		}
+		if len(calls[1].keyboard.InlineKeyboard) == 0 {
+			t.Fatalf("expected confirmation keyboard to be preserved, got %+v", calls[1].keyboard)
 		}
 	})
 
@@ -237,8 +263,47 @@ func TestHandleReplyTag(t *testing.T) {
 			t.Fatalf("expected no PATCH, got %d", patches.Load())
 		}
 		calls := tg.snapshot()
-		if len(calls) != 1 || !strings.Contains(calls[0].text, "Tags already present") {
-			t.Fatalf("unexpected telegram calls: %+v", calls)
+		if len(calls) != 2 {
+			t.Fatalf("expected 2 telegram calls (reaction + edit), got %+v", calls)
+		}
+		if calls[0].method != "setMessageReaction" || calls[0].messageID != msg.ID || !strings.Contains(calls[0].reaction, "👌") {
+			t.Fatalf("unexpected reaction call: %+v", calls[0])
+		}
+		if calls[1].method != "editMessageText" || calls[1].messageID != botConfirmation.ID || !strings.Contains(calls[1].text, "Tags: #telegram") {
+			t.Fatalf("unexpected edit call: %+v", calls[1])
+		}
+	})
+
+	t.Run("edit failure falls back to sendMessage", func(t *testing.T) {
+		tg := newFakeTelegram(t, nil)
+		tg.failEdit = true
+		data := openStore(t)
+		bindUser(t, data, 1, "test-token")
+		s := newTestService(t, tg, Options{
+			Memos: fakeMemos(t, map[string]http.HandlerFunc{
+				"GET /api/memos/test-memo": respond(`{"name":"memos/test-memo","content":"hello\n#telegram","tags":["telegram"],"visibility":"PRIVATE"}`),
+				"PATCH /api/memos/test-memo": func(w http.ResponseWriter, _ *http.Request) {
+					fmt.Fprint(w, `{"name":"memos/test-memo","tags":["telegram","reading","ai"],"visibility":"PRIVATE"}`)
+				},
+			}),
+			Store: data,
+		})
+		msg := textMessage(1, "reading #ai")
+		msg.ReplyToMessage = botConfirmation
+		s.process(&models.Update{Message: msg})
+
+		calls := tg.snapshot()
+		if len(calls) != 3 {
+			t.Fatalf("expected 3 telegram calls (reaction + failed edit + fallback send), got %+v", calls)
+		}
+		if calls[0].method != "setMessageReaction" || !strings.Contains(calls[0].reaction, "👍") {
+			t.Fatalf("unexpected reaction call: %+v", calls[0])
+		}
+		if calls[1].method != "editMessageText" || calls[1].messageID != botConfirmation.ID {
+			t.Fatalf("unexpected edit call: %+v", calls[1])
+		}
+		if calls[2].method != "sendMessage" || !strings.Contains(calls[2].text, "Tags added (#reading #ai)") {
+			t.Fatalf("unexpected fallback call: %+v", calls[2])
 		}
 	})
 

@@ -40,6 +40,23 @@ func (s *Service) editMarkup(ctx context.Context, msg *models.Message, keyboard 
 	}
 }
 
+// react sets a single emoji reaction on a message.
+func (s *Service) react(ctx context.Context, chatID int64, messageID int, emoji string) {
+	if _, err := s.bot.SetMessageReaction(ctx, &bot.SetMessageReactionParams{
+		ChatID:    chatID,
+		MessageID: messageID,
+		Reaction: []models.ReactionType{{
+			Type: models.ReactionTypeTypeEmoji,
+			ReactionTypeEmoji: &models.ReactionTypeEmoji{
+				Type:  models.ReactionTypeTypeEmoji,
+				Emoji: emoji,
+			},
+		}},
+	}); err != nil {
+		slog.Error("failed to react to Telegram message", slog.Any("err", redactTelegramError(err)))
+	}
+}
+
 // answer acknowledges a button press with a brief notification.
 func (s *Service) answer(ctx context.Context, queryID, text string) {
 	s.answerCallback(ctx, &bot.AnswerCallbackQueryParams{CallbackQueryID: queryID, Text: text})
