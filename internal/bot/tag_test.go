@@ -240,7 +240,7 @@ func TestHandleReplyTag(t *testing.T) {
 		if calls[0].method != "setMessageReaction" || calls[0].messageID != msg.ID || !strings.Contains(calls[0].reaction, "👍") {
 			t.Fatalf("unexpected reaction call: %+v", calls[0])
 		}
-		if calls[1].method != "editMessageText" || calls[1].messageID != botConfirmation.ID || !strings.Contains(calls[1].text, "Tags: #telegram #reading #ai") {
+		if calls[1].method != "editMessageText" || calls[1].messageID != botConfirmation.ID || !strings.Contains(calls[1].text, `Tags: \#telegram \#reading \#ai`) {
 			t.Fatalf("unexpected edit call: %+v", calls[1])
 		}
 		if len(calls[1].keyboard.InlineKeyboard) == 0 {
@@ -277,7 +277,7 @@ func TestHandleReplyTag(t *testing.T) {
 		if calls[0].method != "setMessageReaction" || calls[0].messageID != msg.ID || !strings.Contains(calls[0].reaction, "👌") {
 			t.Fatalf("unexpected reaction call: %+v", calls[0])
 		}
-		if calls[1].method != "editMessageText" || calls[1].messageID != botConfirmation.ID || !strings.Contains(calls[1].text, "Tags: #telegram") {
+		if calls[1].method != "editMessageText" || calls[1].messageID != botConfirmation.ID || !strings.Contains(calls[1].text, `Tags: \#telegram`) {
 			t.Fatalf("unexpected edit call: %+v", calls[1])
 		}
 	})
@@ -310,7 +310,7 @@ func TestHandleReplyTag(t *testing.T) {
 		if calls[1].method != "editMessageText" || calls[1].messageID != botConfirmation.ID {
 			t.Fatalf("unexpected edit call: %+v", calls[1])
 		}
-		if calls[2].method != "sendMessage" || !strings.Contains(calls[2].text, "Tags added (#reading #ai)") {
+		if calls[2].method != "sendMessage" || !strings.Contains(calls[2].text, `Tags added: \#reading \#ai`) {
 			t.Fatalf("unexpected fallback call: %+v", calls[2])
 		}
 	})

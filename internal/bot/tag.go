@@ -141,7 +141,7 @@ func (s *Service) editConfirmationWithTags(ctx context.Context, msg *models.Mess
 		text += " 📌"
 	}
 	if tagLine := formatMemoTags(displayTags); tagLine != "" {
-		text += "\nTags: " + escapeMarkdown(tagLine)
+		text += "\nTags: " + bot.EscapeMarkdown(tagLine)
 	}
 	_, err := s.bot.EditMessageText(ctx, &bot.EditMessageTextParams{
 		ChatID:      msg.Chat.ID,
@@ -173,7 +173,7 @@ func (s *Service) handleReplyTag(ctx context.Context, client *memos.Client, msg 
 	updated, added := appendTags(memo.Content, memo.Tags, tags)
 	link, err := s.memoLink(memo)
 	if err != nil {
-		link = escapeMarkdown(memo.Name)
+		link = bot.EscapeMarkdown(memo.Name)
 	}
 	if len(added) == 0 {
 		displayTags := memo.Tags
@@ -211,7 +211,7 @@ func (s *Service) handleReplyTag(ctx context.Context, client *memos.Client, msg 
 	if !s.editConfirmationWithTags(ctx, msg, target, displayTags, link) {
 		s.send(ctx, &bot.SendMessageParams{
 			ChatID:              msg.Chat.ID,
-			Text:                fmt.Sprintf("Tags added (%s) to %s", escapeMarkdown(strings.Join(added, " ")), link),
+			Text:                fmt.Sprintf("Tags added: %s to %s", bot.EscapeMarkdown(strings.Join(added, " ")), link),
 			ParseMode:           models.ParseModeMarkdown,
 			DisableNotification: true,
 			ReplyParameters:     &models.ReplyParameters{MessageID: msg.ID},
@@ -236,7 +236,7 @@ func (s *Service) applyTagsToMemos(ctx context.Context, client *memos.Client, ms
 		updated, added := appendTags(memo.Content, memo.Tags, tags)
 		link, err := s.memoLink(memo)
 		if err != nil {
-			link = escapeMarkdown(memo.Name)
+			link = bot.EscapeMarkdown(memo.Name)
 		}
 		if len(added) == 0 {
 			alreadyLinks = append(alreadyLinks, link)
@@ -260,7 +260,7 @@ func (s *Service) applyTagsToMemos(ctx context.Context, client *memos.Client, ms
 	var text string
 	switch {
 	case len(updatedLinks) > 0:
-		text = fmt.Sprintf("Tags added (%s) to %s", escapeMarkdown(strings.Join(addedTags, " ")), strings.Join(updatedLinks, ", "))
+		text = fmt.Sprintf("Tags added: %s to %s", bot.EscapeMarkdown(strings.Join(addedTags, " ")), strings.Join(updatedLinks, ", "))
 	case len(alreadyLinks) > 0 && failed == 0:
 		text = fmt.Sprintf("Tags already present on %s", strings.Join(alreadyLinks, ", "))
 	default:

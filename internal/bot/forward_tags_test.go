@@ -111,7 +111,7 @@ func TestForwardTags(t *testing.T) {
 			t.Fatalf("patched content = %q, want %q", patchedContent, want)
 		}
 		calls := tg.snapshot()
-		if len(calls) != 2 || !strings.Contains(calls[1].text, "Tags added (#reading #ai)") {
+		if len(calls) != 2 || !strings.Contains(calls[1].text, `Tags added: \#reading \#ai`) {
 			t.Fatalf("unexpected telegram calls: %+v", calls)
 		}
 	})
@@ -177,7 +177,7 @@ func TestForwardTags(t *testing.T) {
 			}
 		}
 		calls := tg.snapshot()
-		if len(calls) != 4 || !strings.Contains(calls[3].text, "Tags added (#reading #ai)") {
+		if len(calls) != 4 || !strings.Contains(calls[3].text, `Tags added: \#reading \#ai`) {
 			t.Fatalf("unexpected telegram calls: %+v", calls)
 		}
 	})
