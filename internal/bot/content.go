@@ -14,6 +14,13 @@ import (
 // with supported formatting converted to Markdown, after a line naming the
 // original sender if it was forwarded.
 func messageContent(msg *models.Message) string {
+	return formatMessageContent(msg, "")
+}
+
+// formatMessageContent returns the memo text for a message with the forwarded
+// origin line placed at forwardPos ("top", "bottom", or "none"). Empty
+// forwardPos defaults to "top".
+func formatMessageContent(msg *models.Message, forwardPos string) string {
 	content, entities := msg.Text, msg.Entities
 	if msg.Caption != "" {
 		content, entities = msg.Caption, msg.CaptionEntities
@@ -21,10 +28,31 @@ func messageContent(msg *models.Message) string {
 	if len(entities) > 0 {
 		content = formatContent(content, entities)
 	}
-	if msg.ForwardOrigin != nil {
-		content = forwardHeader(msg.ForwardOrigin) + "\n" + content
+	if msg.ForwardOrigin != nil && forwardPos != "none" {
+		header := forwardHeader(msg.ForwardOrigin)
+		switch {
+		case content == "":
+			content = header
+		case forwardPos == "bottom":
+			content = content + "\n" + header
+		default:
+			content = header + "\n" + content
+		}
 	}
 	return content
+}
+
+// appendDefaultTags appends tags as a space-separated line at the bottom of
+// content without deduplication.
+func appendDefaultTags(content string, tags []string) string {
+	if len(tags) == 0 {
+		return content
+	}
+	tagLine := strings.Join(tags, " ")
+	if content == "" {
+		return tagLine
+	}
+	return content + "\n" + tagLine
 }
 
 // forwardHeader names the original sender of a forwarded message, linking to

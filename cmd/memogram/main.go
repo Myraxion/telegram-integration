@@ -45,11 +45,13 @@ func run() int {
 		return 1
 	}
 	service, err := bot.New(bot.Options{
-		Token:            cfg.BotToken,
-		ServerURL:        cfg.BotProxyAddr,
-		Memos:            memos.NewClient(cfg.ServerAddr),
-		Store:            data,
-		AllowedUsernames: cfg.AllowedUsernames,
+		Token:                 cfg.BotToken,
+		ServerURL:             cfg.BotProxyAddr,
+		Memos:                 memos.NewClient(cfg.ServerAddr),
+		Store:                 data,
+		AllowedUsernames:      cfg.AllowedUsernames,
+		ForwardOriginPosition: cfg.ForwardOriginPosition,
+		DefaultTags:           cfg.DefaultTags,
 	})
 	if err != nil {
 		slog.Error("failed to start Memogram", slog.Any("err", err))

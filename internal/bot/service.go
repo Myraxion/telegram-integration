@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,6 +43,11 @@ type Options struct {
 	// AllowedUsernames lists the lowercase Telegram usernames allowed to use
 	// the bot. Empty allows everyone.
 	AllowedUsernames []string
+	// ForwardOriginPosition controls whether and where the "Forwarded from"
+	// line is placed ("top", "bottom", or "none"). Empty defaults to "top".
+	ForwardOriginPosition string
+	// DefaultTags lists hashtags appended to saved memos.
+	DefaultTags []string
 	// Downloads fetches files from Telegram. It defaults to a client with a
 	// 60 second timeout.
 	Downloads *http.Client
@@ -50,12 +56,14 @@ type Options struct {
 }
 
 type Service struct {
-	bot       *bot.Bot
-	memos     *memos.Client
-	store     UserStore
-	downloads *http.Client
-	allowed   map[string]struct{}
-	albums    *mediaGroups
+	bot                   *bot.Bot
+	memos                 *memos.Client
+	store                 UserStore
+	downloads             *http.Client
+	allowed               map[string]struct{}
+	forwardOriginPosition string
+	defaultTags           []string
+	albums                *mediaGroups
 
 	// linkBase is the web address used in memo links. Start sets it from the
 	// instance profile before polling begins, and handlers only read it.
@@ -76,12 +84,17 @@ func New(opts Options) (*Service, error) {
 		return nil, errors.New("a Memos client and a token store are required")
 	}
 	s := &Service{
-		memos:     opts.Memos,
-		store:     opts.Store,
-		downloads: opts.Downloads,
-		allowed:   make(map[string]struct{}, len(opts.AllowedUsernames)),
-		albums:    newMediaGroups(albumTTL),
-		linkBase:  opts.Memos.BaseURL(),
+		memos:                 opts.Memos,
+		store:                 opts.Store,
+		downloads:             opts.Downloads,
+		allowed:               make(map[string]struct{}, len(opts.AllowedUsernames)),
+		forwardOriginPosition: opts.ForwardOriginPosition,
+		defaultTags:           slices.Clone(opts.DefaultTags),
+		albums:                newMediaGroups(albumTTL),
+		linkBase:              opts.Memos.BaseURL(),
+	}
+	if s.forwardOriginPosition == "" {
+		s.forwardOriginPosition = "top"
 	}
 	if s.downloads == nil {
 		s.downloads = &http.Client{Timeout: 60 * time.Second}

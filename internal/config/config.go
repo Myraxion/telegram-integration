@@ -17,6 +17,12 @@ import (
 // inside their persistent volume.
 const DefaultDataPath = "data.txt"
 
+const (
+	ForwardOriginTop    = "top"
+	ForwardOriginBottom = "bottom"
+	ForwardOriginNone   = "none"
+)
+
 type Config struct {
 	// ServerAddr is the normalized Memos base URL (SERVER_ADDR).
 	ServerAddr string
@@ -29,6 +35,12 @@ type Config struct {
 	// AllowedUsernames lists lowercase Telegram usernames allowed to use the
 	// bot (ALLOWED_USERNAMES, comma-separated). Empty allows everyone.
 	AllowedUsernames []string
+	// ForwardOriginPosition controls whether and where the "Forwarded from"
+	// line is placed (FORWARD_ORIGIN_POSITION: top, bottom, or none).
+	ForwardOriginPosition string
+	// DefaultTags lists hashtags appended to saved memos (DEFAULT_TAGS,
+	// comma-separated). Each entry is normalized to start with "#".
+	DefaultTags []string
 }
 
 // Load reads the configuration from the environment, after loading a .env
@@ -49,6 +61,7 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 		BotProxyAddr:     strings.TrimSpace(getenv("BOT_PROXY_ADDR")),
 		DataPath:         strings.TrimSpace(getenv("DATA")),
 		AllowedUsernames: parseUsernames(getenv("ALLOWED_USERNAMES")),
+		DefaultTags:      parseDefaultTags(getenv("DEFAULT_TAGS")),
 	}
 	serverAddr := getenv("SERVER_ADDR")
 	if strings.TrimSpace(serverAddr) == "" {
@@ -60,6 +73,9 @@ func FromEnv(getenv func(string) string) (*Config, error) {
 	}
 	if cfg.BotToken == "" {
 		return nil, errors.New("BOT_TOKEN is required")
+	}
+	if cfg.ForwardOriginPosition, err = parseForwardOriginPosition(getenv("FORWARD_ORIGIN_POSITION")); err != nil {
+		return nil, err
 	}
 	if cfg.DataPath == "" {
 		cfg.DataPath = DefaultDataPath
@@ -75,4 +91,27 @@ func parseUsernames(raw string) []string {
 		}
 	}
 	return usernames
+}
+
+func parseForwardOriginPosition(raw string) (string, error) {
+	pos := strings.ToLower(strings.TrimSpace(raw))
+	switch pos {
+	case "":
+		return ForwardOriginTop, nil
+	case ForwardOriginTop, ForwardOriginBottom, ForwardOriginNone:
+		return pos, nil
+	default:
+		return "", fmt.Errorf("FORWARD_ORIGIN_POSITION must be one of top, bottom, none: %q", raw)
+	}
+}
+
+func parseDefaultTags(raw string) []string {
+	var tags []string
+	for entry := range strings.SplitSeq(raw, ",") {
+		tag := strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(entry), "#"))
+		if tag != "" {
+			tags = append(tags, "#"+tag)
+		}
+	}
+	return tags
 }

@@ -1,9 +1,15 @@
 package bot
 
 import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"sync/atomic"
 	"testing"
 
 	"github.com/go-telegram/bot/models"
+
+	"github.com/usememos/memogram/internal/memosapi"
 )
 
 func TestFormatContent_MixedEntities(t *testing.T) {
@@ -129,4 +135,156 @@ func TestMessageContent(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFormatMessageContent(t *testing.T) {
+	origin := &models.MessageOrigin{
+		MessageOriginUser: &models.MessageOriginUser{
+			SenderUser: models.User{FirstName: "Ada", LastName: "Lovelace", Username: "ada"},
+		},
+	}
+	header := "Forwarded from [Ada Lovelace](https://t.me/ada)"
+
+	for _, tc := range []struct {
+		name       string
+		msg        models.Message
+		forwardPos string
+		want       string
+	}{
+		{"empty position defaults to top", models.Message{Text: "hi", ForwardOrigin: origin}, "", header + "\nhi"},
+		{"top", models.Message{Text: "hi", ForwardOrigin: origin}, "top", header + "\nhi"},
+		{"bottom", models.Message{Text: "hi", ForwardOrigin: origin}, "bottom", "hi\n" + header},
+		{"none", models.Message{Text: "hi", ForwardOrigin: origin}, "none", "hi"},
+		{"forwarded empty text top", models.Message{ForwardOrigin: origin}, "top", header},
+		{"forwarded empty text bottom", models.Message{ForwardOrigin: origin}, "bottom", header},
+		{"forwarded empty text none", models.Message{ForwardOrigin: origin}, "none", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := formatMessageContent(&tc.msg, tc.forwardPos); got != tc.want {
+				t.Fatalf("want %q, got %q", tc.want, got)
+			}
+		})
+	}
+}
+
+func TestAppendDefaultTags(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		content string
+		tags    []string
+		want    string
+	}{
+		{"no tags", "hello", nil, "hello"},
+		{"empty content with tags", "", []string{"#telegram", "#inbox"}, "#telegram #inbox"},
+		{"content with tags", "hello", []string{"#telegram", "#inbox"}, "hello\n#telegram #inbox"},
+		{"does not deduplicate", "hello #telegram", []string{"#telegram", "#inbox"}, "hello #telegram\n#telegram #inbox"},
+		{"combined with forwarded bottom", formatMessageContent(&models.Message{
+			Text: "hi",
+			ForwardOrigin: &models.MessageOrigin{
+				MessageOriginUser: &models.MessageOriginUser{
+					SenderUser: models.User{FirstName: "Ada", Username: "ada"},
+				},
+			},
+		}, "bottom"), []string{"#telegram", "#inbox"}, "hi\nForwarded from [Ada](https://t.me/ada)\n#telegram #inbox"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := appendDefaultTags(tc.content, tc.tags); got != tc.want {
+				t.Fatalf("want %q, got %q", tc.want, got)
+			}
+		})
+	}
+}
+
+func TestHandlerForwardOriginAndDefaultTags(t *testing.T) {
+	t.Run("empty message rejected even with default tags", func(t *testing.T) {
+		tg := newFakeTelegram(t, nil)
+		var creates atomic.Int32
+		data := openStore(t)
+		bindUser(t, data, 1, "test-token")
+		s := newTestService(t, tg, Options{
+			Memos: fakeMemos(t, map[string]http.HandlerFunc{
+				"POST /api/memos": func(w http.ResponseWriter, _ *http.Request) {
+					creates.Add(1)
+					fmt.Fprint(w, `{"name":"memos/test-memo","visibility":"PRIVATE"}`)
+				},
+			}),
+			Store:       data,
+			DefaultTags: []string{"#telegram", "#inbox"},
+		})
+		s.process(&models.Update{Message: &models.Message{
+			ID: 1, Chat: models.Chat{ID: 1}, From: &models.User{ID: 1},
+		}})
+		if creates.Load() != 0 {
+			t.Fatalf("expected no memo to be created, got %d", creates.Load())
+		}
+		calls := tg.snapshot()
+		if len(calls) != 1 || calls[0].text != "Please input memo content" {
+			t.Fatalf("unexpected telegram calls: %+v", calls)
+		}
+	})
+
+	t.Run("pure attachment gets default tags", func(t *testing.T) {
+		tg := newFakeTelegram(t, map[string]fakeFile{
+			"photo": {path: "photos/p.jpg", contentType: "image/jpeg", content: []byte("img")},
+		})
+		var gotMemo memosapi.Memo
+		var uploads atomic.Int32
+		var gotAttachment memosapi.Attachment
+		data := openStore(t)
+		bindUser(t, data, 1, "test-token")
+		s := newTestService(t, tg, Options{
+			Memos: fakeMemos(t, map[string]http.HandlerFunc{
+				"POST /api/memos": func(w http.ResponseWriter, r *http.Request) {
+					if err := json.NewDecoder(r.Body).Decode(&gotMemo); err != nil {
+						t.Error(err)
+					}
+					fmt.Fprint(w, `{"name":"memos/test-memo","visibility":"PRIVATE"}`)
+				},
+				"POST /api/attachments": attachmentMemos(t, &uploads, false, &gotAttachment),
+			}),
+			Store:       data,
+			DefaultTags: []string{"#telegram", "#inbox"},
+		})
+		s.process(&models.Update{Message: &models.Message{
+			ID: 1, Chat: models.Chat{ID: 1}, From: &models.User{ID: 1},
+			Photo: []models.PhotoSize{{FileID: "photo"}},
+		}})
+		if want := "#telegram #inbox"; gotMemo.Content != want {
+			t.Fatalf("memo content = %q, want %q", gotMemo.Content, want)
+		}
+		if uploads.Load() != 1 {
+			t.Fatalf("expected 1 upload, got %d", uploads.Load())
+		}
+	})
+
+	t.Run("forwarded text with bottom origin and default tags", func(t *testing.T) {
+		tg := newFakeTelegram(t, nil)
+		var gotMemo memosapi.Memo
+		data := openStore(t)
+		bindUser(t, data, 1, "test-token")
+		s := newTestService(t, tg, Options{
+			Memos: fakeMemos(t, map[string]http.HandlerFunc{
+				"POST /api/memos": func(w http.ResponseWriter, r *http.Request) {
+					if err := json.NewDecoder(r.Body).Decode(&gotMemo); err != nil {
+						t.Error(err)
+					}
+					fmt.Fprint(w, `{"name":"memos/test-memo","visibility":"PRIVATE"}`)
+				},
+			}),
+			Store:                 data,
+			ForwardOriginPosition: "bottom",
+			DefaultTags:           []string{"#telegram", "#inbox"},
+		})
+		msg := textMessage(1, "hello")
+		msg.ForwardOrigin = &models.MessageOrigin{
+			MessageOriginChannel: &models.MessageOriginChannel{
+				Chat: models.Chat{Title: "News", Username: "news"},
+			},
+		}
+		s.process(&models.Update{Message: msg})
+		want := "hello\nForwarded from [News](https://t.me/news)\n#telegram #inbox"
+		if gotMemo.Content != want {
+			t.Fatalf("memo content = %q, want %q", gotMemo.Content, want)
+		}
+	})
 }

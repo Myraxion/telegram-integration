@@ -26,12 +26,13 @@ func (s *Service) handleMessage(ctx context.Context, _ *bot.Bot, update *models.
 		s.reply(ctx, msg.Chat.ID, startFirst)
 		return
 	}
-	content := messageContent(msg)
+	content := formatMessageContent(msg, s.forwardOriginPosition)
 	file, hasFile := messageFile(msg)
 	if content == "" && !hasFile {
 		s.reply(ctx, msg.Chat.ID, "Please input memo content")
 		return
 	}
+	content = appendDefaultTags(content, s.defaultTags)
 
 	client := s.memos.WithAccessToken(accessToken)
 	memo, lostSpace, err := s.createMemo(ctx, client, msg, content)
