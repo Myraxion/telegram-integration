@@ -64,6 +64,7 @@ type Service struct {
 	forwardOriginPosition string
 	defaultTags           []string
 	albums                *mediaGroups
+	forwardTags           *forwardTagger
 
 	// linkBase is the web address used in memo links. Start sets it from the
 	// instance profile before polling begins, and handlers only read it.
@@ -91,6 +92,7 @@ func New(opts Options) (*Service, error) {
 		forwardOriginPosition: opts.ForwardOriginPosition,
 		defaultTags:           slices.Clone(opts.DefaultTags),
 		albums:                newMediaGroups(albumTTL),
+		forwardTags:           newForwardTagger(),
 		linkBase:              opts.Memos.BaseURL(),
 	}
 	if s.forwardOriginPosition == "" {

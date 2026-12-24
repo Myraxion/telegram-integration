@@ -13,9 +13,9 @@ import (
 	"github.com/usememos/memogram/internal/store"
 )
 
-// handleMessage saves a message that is not a command as a memo, in the
-// sender's default space if they chose one, uploads its file, and replies
-// with a link and the memo's buttons.
+// handleMessage routes replies to bot confirmations to tag updates, matches
+// pure-#tag comments with recent or upcoming forwards in a short bidirectional
+// window, and otherwise saves the message as a new memo.
 func (s *Service) handleMessage(ctx context.Context, _ *bot.Bot, update *models.Update) {
 	msg := update.Message
 	if msg == nil || msg.From == nil {
@@ -26,20 +26,50 @@ func (s *Service) handleMessage(ctx context.Context, _ *bot.Bot, update *models.
 		s.reply(ctx, msg.Chat.ID, startFirst)
 		return
 	}
-	content := formatMessageContent(msg, s.forwardOriginPosition)
-	file, hasFile := messageFile(msg)
-	if content == "" && !hasFile {
-		s.reply(ctx, msg.Chat.ID, "Please input memo content")
+	_, hasFile := messageFile(msg)
+	if msg.ForwardOrigin == nil && !hasFile {
+		if memoName, ok := replyTargetMemo(msg); ok {
+			s.handleReplyTag(ctx, s.memos.WithAccessToken(accessToken), msg, memoName)
+			return
+		}
+		if tags, ok := parsePureHashtags(msg.Text); ok {
+			if targets, matched := s.forwardTags.waitRecentForwards(ctx, msg.Chat.ID); matched {
+				s.applyTagsToMemos(ctx, s.memos.WithAccessToken(accessToken), msg, targets, tags)
+				return
+			}
+			s.forwardTags.deferPreTag(msg.Chat.ID, tags, func() {
+				s.saveMessageAsMemo(context.WithoutCancel(ctx), accessToken, msg, nil)
+			})
+			return
+		}
+	}
+	if msg.ForwardOrigin != nil {
+		slot, preTags := s.forwardTags.beginForward(msg.Chat.ID)
+		memo := s.saveMessageAsMemo(ctx, accessToken, msg, preTags)
+		slot.finish(memo)
 		return
 	}
+	s.saveMessageAsMemo(ctx, accessToken, msg, nil)
+}
+
+func (s *Service) saveMessageAsMemo(ctx context.Context, accessToken string, msg *models.Message, extraTags []string) *memosapi.Memo {
+	file, hasFile := messageFile(msg)
+	content := formatMessageContent(msg, s.forwardOriginPosition)
+	if content == "" && !hasFile {
+		s.reply(ctx, msg.Chat.ID, "Please input memo content")
+		return nil
+	}
 	content = appendDefaultTags(content, s.defaultTags)
+	if len(extraTags) > 0 {
+		content, _ = appendTags(content, s.defaultTags, extraTags)
+	}
 
 	client := s.memos.WithAccessToken(accessToken)
 	memo, lostSpace, err := s.createMemo(ctx, client, msg, content)
 	if err != nil {
 		slog.Error("failed to create memo", slog.Any("err", err))
 		s.reply(ctx, msg.Chat.ID, "Failed to create memo")
-		return
+		return nil
 	}
 	attachmentFailed := false
 	if hasFile {
@@ -53,7 +83,7 @@ func (s *Service) handleMessage(ctx context.Context, _ *bot.Bot, update *models.
 	if err != nil {
 		slog.Error("failed to link memo", slog.Any("err", err))
 		s.reply(ctx, msg.Chat.ID, "Failed to save memo")
-		return
+		return memo
 	}
 	var title string
 	if defaultSpace := s.store.DefaultSpace(msg.From.ID); memo.Space != "" && memo.Space == defaultSpace.Name {
@@ -74,6 +104,7 @@ func (s *Service) handleMessage(ctx context.Context, _ *bot.Bot, update *models.
 		ReplyParameters:     &models.ReplyParameters{MessageID: msg.ID},
 		ReplyMarkup:         s.memoKeyboard(memo),
 	})
+	return memo
 }
 
 // createMemo creates the memo for a message. All parts of an album share the

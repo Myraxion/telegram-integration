@@ -39,6 +39,23 @@ Forwarded from [Name](https://t.me/username)
 #telegram #inbox
 ```
 
+## 回复确认消息补打标签（Reply-to-Tag）
+
+回复 Bot 的 Memo 保存/更新确认消息并发送纯文本时，不创建新 Memo，而是解析目标 `memos/<uid>` 并追加标签到原 Memo。
+
+- 触发条件：被回复消息来自 Bot 且包含合法的 `memos/<uid>`，当前消息不是转发消息且不带附件。
+- 标签解析：按空白字符或中英文逗号分隔，自动补全前导 `#` 并去重（保留输入顺序）。
+- 写入规则：对比 Memo 已有标签去重；若正文最后一行全为 `#tag`，则在同一行以空格追加，否则另起一行追加。
+- 全部标签已存在时跳过更新，直接静默回复提示。
+
+## 转发附言自动打标（双向短窗口 + 多选批量）
+
+针对 Telegram 客户端转发时同时输入附言会拆成两条独立消息、且发送顺序随入口不同（先转发后附言 / 先附言后转发）的问题，新增基于纯 `#tag` 识别与双向短窗口的自动打标：
+
+- 识别条件：非转发、无附件、非回复 Bot 确认消息，且文本中每个词均以 `#` 开头（支持空白及中英文逗号分隔）。普通文本消息零延迟、不会被拦截。
+- **转发在前、附言在后（5s 窗口）**：等待同一会话最近一批转发消息（含多选转发的多条消息）全部完成创建后，统一 `PATCH` 追加标签并发送一条汇总确认（相册多图自动去重）。
+- **附言在前、转发在后（2s 窗口）**：暂存纯 `#tag` 附言，窗口内到达的转发消息（含多选批量转发）直接把标签并入 `CreateMemo` 正文（零额外 `PATCH`）；窗口超时无转发则回落为普通 Memo 创建。
+
 ## 自动镜像构建（GitHub Actions）
 
 新增 `.github/workflows/docker.yml`，不修改官方 `Dockerfile` 与 `release.yml`：
@@ -52,8 +69,10 @@ Forwarded from [Name](https://t.me/username)
 ## 修改文件清单
 
 - `internal/config/config.go`、`internal/config/config_test.go`：解析并校验 `FORWARD_ORIGIN_POSITION` 和 `DEFAULT_TAGS`。
-- `internal/bot/service.go`：在 `bot.Options` 和 `Service` 中新增 `ForwardOriginPosition` 与 `DefaultTags`。
+- `internal/bot/service.go`：在 `bot.Options` 和 `Service` 中新增 `ForwardOriginPosition` 与 `DefaultTags`，并初始化 `forwardTags`。
 - `internal/bot/content.go`、`internal/bot/content_test.go`：新增 `formatMessageContent` 和 `appendDefaultTags` 及对应单元测试。
-- `internal/bot/capture.go`：在空消息校验之前调用 `formatMessageContent`，校验通过后再调用 `appendDefaultTags`。
+- `internal/bot/capture.go`：在空消息校验之前调用 `formatMessageContent`，校验通过后再调用 `appendDefaultTags`；回复 Bot 确认消息的纯文本分流至 `handleReplyTag`；纯 `#tag` 与转发消息接入双向短窗口打标，核心创建逻辑提取为 `saveMessageAsMemo`。
+- `internal/bot/tag.go`、`internal/bot/tag_test.go`：实现 Reply-to-Tag 解析、标签去重追加、批量 `applyTagsToMemos` 及对应单元/集成测试。
+- `internal/bot/forward_tags.go`、`internal/bot/forward_tags_test.go`：实现双向短窗口转发附言关联与多选批量打标及并发测试。
 - `cmd/memogram/main.go`：将新增配置项透传给 `bot.New`。
 - `.github/workflows/docker.yml`：新增 GHCR 多架构镜像自动构建工作流。
